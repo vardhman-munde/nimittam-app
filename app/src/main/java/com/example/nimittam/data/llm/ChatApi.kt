@@ -64,7 +64,6 @@ object ChatApi {
         }
     }
 
-
     suspend fun prepare(context: Context, enableVision: Boolean = false) = withContext(Dispatchers.IO) {
         mutex.withLock {
             ensureEngineLoadedLocked(context)
@@ -74,6 +73,12 @@ object ChatApi {
     }
 
     fun isReady(): Boolean = ready
+
+    fun getModelUri(): Uri? = modelUri
+
+    private fun isVisionModel(): Boolean {
+        return modelUri?.toString()?.contains("Gemma-3n", ignoreCase = true) == true
+    }
 
     suspend fun streamPromptResponse(
         context: Context,
@@ -89,6 +94,12 @@ object ChatApi {
         currentJob = currentCoroutineContext()[Job]
 
         try {
+            // Prevent image use on non-vision models
+            if (imageUri != null && !isVisionModel()) {
+                onChunk("🚫 Error: The selected model does not support image input.")
+                return@withContext
+            }
+
             val mpImage: MPImage? = imageUri?.let { uri ->
                 context.contentResolver.openInputStream(uri)?.use(BitmapFactory::decodeStream)
                     ?.let { BitmapImageBuilder(it).build() }
@@ -98,7 +109,14 @@ object ChatApi {
 
             val s = session ?: throw IllegalStateException("LLM session not initialized")
 
+            // Add system prompt first
+            val systemPrompt = "You are a helpful assistant. Keep responses short and concise."
+            s.addQueryChunk(systemPrompt)
+
+            // Then add user prompt
             if (prompt.isNotBlank()) s.addQueryChunk(prompt)
+
+            // Add image if present
             mpImage?.let { s.addImage(it) }
 
             val doneSignal = CompletableDeferred<Unit>()
@@ -127,6 +145,7 @@ object ChatApi {
         }
     }
 
+
     fun stop() {
         currentJob?.cancel()
         try {
@@ -154,7 +173,6 @@ object ChatApi {
             e.printStackTrace()
         }
     }
-
 
     // Internal Helpers -------------------------------------
 
@@ -221,6 +239,4 @@ object ChatApi {
         } catch (_: Exception) {}
         engine = null
     }
-
-    fun getModelUri(): Uri? = modelUri
 }
