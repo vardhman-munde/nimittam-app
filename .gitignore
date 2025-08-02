@@ -47,3 +47,4 @@ proguard/
 
 # === Kotlin ===
 *.kotlin_module
+releases/
