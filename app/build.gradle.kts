@@ -40,8 +40,8 @@ android {
 }
 
 dependencies {
-    implementation("io.coil-kt:coil-compose:2.6.0") // display images from URI/Bitmap easily
-    implementation("com.google.accompanist:accompanist-systemuicontroller:0.34.0") // status bar colors
+    implementation("io.coil-kt:coil-compose:2.6.0")
+    implementation("com.google.accompanist:accompanist-systemuicontroller:0.34.0")
 
     implementation("androidx.compose:compose-bom:2025.05.00")
     implementation("androidx.compose.material:material-icons-extended")
