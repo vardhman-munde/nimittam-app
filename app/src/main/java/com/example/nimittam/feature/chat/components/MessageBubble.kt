@@ -19,6 +19,13 @@ fun MessageBubble(message: ChatMessage) {
     val bubbleColor = if (isUser) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer
     val contentColor = if (isUser) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer
 
+    val text = when (message) {
+        is ChatMessage.User -> message.text
+        is ChatMessage.Assistant -> message.text
+    }
+
+    val imageUri = if (message is ChatMessage.User) message.imageUri else null
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
@@ -37,14 +44,14 @@ fun MessageBubble(message: ChatMessage) {
                 .background(bubbleColor)
                 .padding(12.dp)
         ) {
-            messageText(message)?.takeIf { it.isNotBlank() }?.let { text ->
+            if (!text.isNullOrBlank()) {
                 Text(text = text, color = contentColor)
             }
 
-            messageImage(message)?.let { uri ->
+            imageUri?.let {
                 Spacer(Modifier.height(8.dp))
                 AsyncImage(
-                    model = uri,
+                    model = it,
                     contentDescription = null,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -54,14 +61,4 @@ fun MessageBubble(message: ChatMessage) {
             }
         }
     }
-}
-
-private fun messageText(message: ChatMessage): String? = when (message) {
-    is ChatMessage.User -> message.text
-    is ChatMessage.Assistant -> message.text
-}
-
-private fun messageImage(message: ChatMessage) = when (message) {
-    is ChatMessage.User -> message.imageUri
-    is ChatMessage.Assistant -> null // assistant should not show image (unless you want it later)
 }

@@ -5,6 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -26,14 +27,23 @@ fun MessageInputBar(
     onCamera: () -> Unit
 ) {
     val focusManager = LocalFocusManager.current
-    var value by remember { mutableStateOf(TextFieldValue("")) }
+    var value by remember { mutableStateOf(TextFieldValue()) }
+
+    fun sendIfNotBlank() {
+        val text = value.text.trim()
+        if (text.isNotEmpty()) {
+            onSend(text)
+            value = TextFieldValue()
+            focusManager.clearFocus()
+        }
+    }
 
     Surface(tonalElevation = 2.dp) {
         Column {
             // Image preview chip
             pendingImage?.let {
                 AssistChip(
-                    onClick = {}, // No action on click
+                    onClick = {}, // No action
                     label = { Text("Image attached") },
                     leadingIcon = {
                         Image(
@@ -75,32 +85,14 @@ fun MessageInputBar(
                         .heightIn(min = 48.dp),
                     maxLines = 5,
                     enabled = !isGenerating,
-                    keyboardActions = KeyboardActions(onDone = {
-                        val text = value.text.trim()
-                        if (text.isNotBlank()) {
-                            onSend(text)
-                            value = TextFieldValue("")
-                            focusManager.clearFocus()
-                        }
-                    })
+                    keyboardActions = KeyboardActions(onDone = { sendIfNotBlank() })
                 )
 
-                IconButton(
-                    onClick = {
-                        if (isGenerating) {
-                            onStop()
-                        } else {
-                            val text = value.text.trim()
-                            if (text.isNotBlank()) {
-                                onSend(text)
-                                value = TextFieldValue("")
-                                focusManager.clearFocus()
-                            }
-                        }
-                    }
-                ) {
+                IconButton(onClick = {
+                    if (isGenerating) onStop() else sendIfNotBlank()
+                }) {
                     Icon(
-                        imageVector = if (isGenerating) Icons.Default.Stop else Icons.Default.Send,
+                        imageVector = if (isGenerating) Icons.Default.Stop else Icons.AutoMirrored.Filled.Send,
                         contentDescription = if (isGenerating) "Stop" else "Send"
                     )
                 }

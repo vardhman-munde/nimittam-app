@@ -4,12 +4,12 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.nimittam.CacheUtils
 import com.example.nimittam.data.llm.ChatApi
 import com.example.nimittam.model.ChatMessage
 import com.example.nimittam.util.ModelStorage
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
-import kotlinx.coroutines.launch
 
 class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -28,116 +28,72 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         when (event) {
             is ChatEvent.SendText -> stream(event.text)
 
-            is ChatEvent.ToggleTheme -> {
+            is ChatEvent.ToggleTheme ->
                 _uiState.update { it.copy(isDarkTheme = event.toDark) }
-            }
 
-            is ChatEvent.PickModel -> {
-                val uri = event.uri
-                val name = event.name
+            is ChatEvent.PickModel -> handleModelSelection(event.uri, event.name)
 
-                if (uri != null && name != null) {
-                    val current = _uiState.value.currentModelName
-                    val modelUri = ChatApi.getModelUri()
+            is ChatEvent.ConfirmModelSwitch -> confirmModelSwitch(event.uri, event.name)
 
-                    val modelAlreadyLoaded = ChatApi.isReady()
-                            && modelUri != null
-                            && modelUri == uri
-                            && current == name
-
-                    val noModelLoadedYet = !ChatApi.isReady() || modelUri == null || current == null
-
-                    when {
-                        modelAlreadyLoaded -> {
-                            viewModelScope.launch {
-                                _snackbar.emit("✅ Model '$name' is already loaded.")
-                            }
-                        }
-
-                        noModelLoadedYet -> {
-                            // First time loading, no confirmation needed
-                            onEvent(ChatEvent.ConfirmModelSwitch(uri, name))
-                        }
-
-                        else -> {
-                            // A different model is already loaded — ask for confirmation
-                            viewModelScope.launch {
-                                _confirmSwitchModel.emit(uri to name)
-                            }
-                        }
-                    }
-                }
-            }
-
-
-            is ChatEvent.ConfirmModelSwitch -> {
-                val ctx = getApplication<Application>()
-                val uri = event.uri
-                val name = event.name
-
-                _uiState.update {
-                    it.copy(
-                        isGenerating = true,
-                        messages = emptyList()
-                    )
-                }
-
-                ModelStorage.saveModel(ctx, name, uri.toString())
-
-                viewModelScope.launch {
-                    try {
-                        ChatApi.stop()
-                        ChatApi.clearCachedModel(ctx)
-                        CacheUtils.deleteAllCache(ctx)
-
-                        ChatApi.setModelUri(uri, ctx)
-                        ChatApi.prepare(ctx)
-
-                        _uiState.update {
-                            it.copy(
-                                currentModelName = name,
-                                isGenerating = false
-                            )
-                        }
-
-                        _snackbar.emit("✅ Switched to model: $name")
-                    } catch (e: Exception) {
-                        _uiState.update { it.copy(isGenerating = false) }
-                        _snackbar.emit("❌ Failed to load model: ${e.message ?: "Unknown error"}")
-                    }
-                }
-            }
-
-            is ChatEvent.SetPendingImage -> {
+            is ChatEvent.SetPendingImage ->
                 _uiState.update { it.copy(pendingImage = event.uri) }
-            }
 
-            ChatEvent.ClearPendingImage -> {
+            ChatEvent.ClearPendingImage ->
                 _uiState.update { it.copy(pendingImage = null) }
+
+            ChatEvent.ResetChat -> resetChat()
+
+            ChatEvent.StopGeneration -> stopGeneration()
+        }
+    }
+
+    private fun handleModelSelection(uri: Uri?, name: String?) {
+        if (uri == null || name == null) return
+
+        val currentName = _uiState.value.currentModelName
+        val currentUri = ChatApi.getModelUri()
+
+        when {
+            ChatApi.isReady() && currentUri == uri && currentName == name -> {
+                emitSnackbar("✅ Model '$name' is already loaded.")
             }
 
-            ChatEvent.ResetChat -> {
-                val ctx = getApplication<Application>()
-
-                if (!ChatApi.isReady()) {
-                    viewModelScope.launch {
-                        _snackbar.emit("⚠️ Please load a model before clearing the chat.")
-                    }
-                    return
-                }
-
-                _uiState.update { it.copy(messages = emptyList()) }
-
-                viewModelScope.launch {
-                    ChatApi.resetSession(ctx)
-                    _snackbar.emit("✅ Chat session reset.")
-                }
+            !ChatApi.isReady() || currentUri == null || currentName == null -> {
+                onEvent(ChatEvent.ConfirmModelSwitch(uri, name))
             }
 
-            ChatEvent.StopGeneration -> {
+            else -> {
+                viewModelScope.launch { _confirmSwitchModel.emit(uri to name) }
+            }
+        }
+    }
+
+    private fun confirmModelSwitch(uri: Uri, name: String) {
+        val ctx = getApplication<Application>()
+
+        _uiState.update {
+            it.copy(isGenerating = true, messages = emptyList())
+        }
+
+        ModelStorage.saveModel(ctx, name, uri.toString())
+
+        viewModelScope.launch {
+            val result = runCatching {
                 ChatApi.stop()
-                streamJob?.cancel()
+                ChatApi.clearCachedModel(ctx)
+                CacheUtils.deleteAllCache(ctx)
+                ChatApi.setModelUri(uri)
+                ChatApi.prepare(ctx)
+            }
+
+            result.onSuccess {
+                _uiState.update {
+                    it.copy(currentModelName = name, isGenerating = false)
+                }
+                emitSnackbar("✅ Switched to model: $name")
+            }.onFailure { e ->
                 _uiState.update { it.copy(isGenerating = false) }
+                emitSnackbar("❌ Failed to load model: ${e.message ?: "Unknown error"}")
             }
         }
     }
@@ -145,22 +101,18 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private fun stream(text: String) {
         if (text.isBlank()) return
 
+        val ctx = getApplication<Application>()
+        val image = _uiState.value.pendingImage
+
         if (!ChatApi.isReady()) {
-            viewModelScope.launch {
-                _snackbar.emit("⚠️ Please load a model before sending a message.")
-            }
+            emitSnackbar("⚠️ Please load a model before sending a message.")
             return
         }
 
         if (_uiState.value.isGenerating) {
-            viewModelScope.launch {
-                _snackbar.emit("⏳ Wait for the current response to finish or tap stop.")
-            }
+            emitSnackbar("⏳ Wait for the current response to finish or tap stop.")
             return
         }
-
-        val ctx = getApplication<Application>()
-        val image = _uiState.value.pendingImage
 
         val userMsg = ChatMessage.User(text = text, imageUri = image)
         val assistantId = System.nanoTime()
@@ -175,26 +127,26 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
 
         streamJob = viewModelScope.launch {
-            ChatApi.streamPromptResponse(
-                context = ctx,
-                prompt = text,
-                imageUri = image
-            ) { chunk ->
+            ChatApi.streamPromptResponse(ctx, text, image) { chunk ->
                 if (chunk.startsWith("Error:")) {
-                    launch {
-                        _snackbar.emit(chunk)
-                    }
+                    emitSnackbar(chunk)
                     return@streamPromptResponse
                 }
 
                 _uiState.update { state ->
-                    val msgs = state.messages.toMutableList()
-                    val idx = msgs.indexOfFirst { it is ChatMessage.Assistant && it.id == assistantId }
-                    if (idx != -1) {
-                        val old = msgs[idx] as ChatMessage.Assistant
-                        msgs[idx] = old.copy(text = (old.text ?: "") + chunk)
+                    val updatedMessages = state.messages.toMutableList()
+                    val idx = updatedMessages.indexOfFirst {
+                        it is ChatMessage.Assistant && it.id == assistantId
                     }
-                    state.copy(messages = msgs)
+
+                    if (idx != -1) {
+                        val assistant = updatedMessages[idx] as ChatMessage.Assistant
+                        updatedMessages[idx] = assistant.copy(
+                            text = (assistant.text ?: "") + chunk
+                        )
+                    }
+
+                    state.copy(messages = updatedMessages)
                 }
             }
 
@@ -203,12 +155,32 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun stopGeneration() {
+        ChatApi.stop()
+        streamJob?.cancel()
+        _uiState.update { it.copy(isGenerating = false) }
+    }
+
     fun resetChat() {
-        onEvent(ChatEvent.ResetChat)
+        if (!ChatApi.isReady()) {
+            emitSnackbar("⚠️ Please load a model before clearing the chat.")
+            return
+        }
+
+        _uiState.update { it.copy(messages = emptyList()) }
+
+        viewModelScope.launch {
+            ChatApi.resetSession()
+            emitSnackbar("✅ Chat session reset.")
+        }
+    }
+
+    private fun emitSnackbar(message: String) {
+        viewModelScope.launch { _snackbar.emit(message) }
     }
 
     override fun onCleared() {
-        super.onCleared()
         ChatApi.clearCachedModel(getApplication())
+        super.onCleared()
     }
 }

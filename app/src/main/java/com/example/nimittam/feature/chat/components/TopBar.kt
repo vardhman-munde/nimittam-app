@@ -8,49 +8,46 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.net.toUri
 import com.example.nimittam.util.ModelStorage
+import androidx.compose.ui.unit.dp
+
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TopBar(
     title: String,
     isDark: Boolean,
-    onHamburgerClick: () -> Unit,
     onToggleTheme: (Boolean) -> Unit,
     onPickModel: (Uri?, String?) -> Unit,
     onClearChat: () -> Unit,
 ) {
     val context = LocalContext.current
-    var expanded by remember { mutableStateOf(false) }
-    var modelDropdownExpanded by remember { mutableStateOf(false) }
+    var moreMenuExpanded by remember { mutableStateOf(false) }
+    var modelMenuExpanded by remember { mutableStateOf(false) }
     var savedModels by remember { mutableStateOf(ModelStorage.getSavedModels(context)) }
 
-    // Picker for model files
+    // Launcher to pick a model file
     val modelPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
         onResult = { uri ->
             uri?.let {
-                try {
+                runCatching {
                     context.contentResolver.takePersistableUriPermission(
-                        uri,
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        it, Intent.FLAG_GRANT_READ_URI_PERMISSION
                     )
-                } catch (e: SecurityException) {
-                    e.printStackTrace()
                 }
-
-                val name = uri.lastPathSegment?.substringAfterLast('/') ?: "Unnamed.task"
-                ModelStorage.saveModel(context, name, uri.toString())
+                val name = it.lastPathSegment?.substringAfterLast('/') ?: "Unnamed.task"
+                ModelStorage.saveModel(context, name, it.toString())
                 savedModels = ModelStorage.getSavedModels(context)
-                onPickModel(uri, name)
+                onPickModel(it, name)
             }
         }
     )
@@ -59,99 +56,98 @@ fun TopBar(
         title = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.clickable { modelDropdownExpanded = true }
+                modifier = Modifier.clickable { modelMenuExpanded = true }
             ) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleLarge,
                 )
+
                 Icon(
                     imageVector = Icons.Default.ArrowDropDown,
                     contentDescription = "Select Model"
                 )
-
-                DropdownMenu(
-                    expanded = modelDropdownExpanded,
-                    onDismissRequest = { modelDropdownExpanded = false }
-                ) {
-                    val availableModels = savedModels.filter { (name, uriStr) ->
-                        val uri = uriStr.toUri()
-                        runCatching {
-                            context.contentResolver.openInputStream(uri)?.close()
-                            true
-                        }.getOrElse {
-                            ModelStorage.removeModel(context, name)
-                            false
-                        }
-                    }
-
-                    if (availableModels.isEmpty()) {
-                        DropdownMenuItem(
-                            text = { Text("No saved models") },
-                            onClick = { modelDropdownExpanded = false },
-                            enabled = false
-                        )
-                    } else {
-                        availableModels.forEach { (name, uriStr) ->
-                            DropdownMenuItem(
-                                text = { Text(name) },
-                                onClick = {
-                                    modelDropdownExpanded = false
-                                    onPickModel(uriStr.toUri(), name)
-                                }
-                            )
-                        }
-                    }
-
-                    Divider()
-
-                    DropdownMenuItem(
-                        text = { Text("Download Gemma 3n") },
-                        onClick = {
-                            modelDropdownExpanded = false
-                            val intent = Intent(
-                                Intent.ACTION_VIEW,
-                                Uri.parse("https://www.kaggle.com/models/google/gemma-3n")
-                            )
-                            context.startActivity(intent)
-                        }
-                    )
-                }
             }
-        },
-        navigationIcon = {
-            IconButton(onClick = onHamburgerClick) {
-                Icon(Icons.Default.Menu, contentDescription = "Open menu")
+
+            DropdownMenu(
+                expanded = modelMenuExpanded,
+                onDismissRequest = { modelMenuExpanded = false }
+            ) {
+                val availableModels = savedModels.filter { (name, uriStr) ->
+                    val uri = uriStr.toUri()
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.close()
+                        true
+                    }.getOrElse {
+                        ModelStorage.removeModel(context, name)
+                        false
+                    }
+                }
+
+                if (availableModels.isEmpty()) {
+                    DropdownMenuItem(
+                        text = { Text("No saved models") },
+                        onClick = {},
+                        enabled = false
+                    )
+                } else {
+                    availableModels.forEach { (name, uriStr) ->
+                        DropdownMenuItem(
+                            text = { Text(name) },
+                            onClick = {
+                                modelMenuExpanded = false
+                                onPickModel(uriStr.toUri(), name)
+                            }
+                        )
+                    }
+                }
+
+                HorizontalDivider(thickness = 2.dp, color = Color.Gray)
+
+                DropdownMenuItem(
+                    text = { Text("Download Gemma 3n") },
+                    onClick = {
+                        modelMenuExpanded = false
+                        val intent = Intent(
+                            Intent.ACTION_VIEW,
+                            "https://www.kaggle.com/models/google/gemma-3n".toUri()
+                        )
+                        context.startActivity(intent)
+                    }
+                )
             }
         },
         actions = {
-            IconButton(onClick = { expanded = true }) {
+            IconButton(onClick = { moreMenuExpanded = true }) {
                 Icon(Icons.Default.MoreVert, contentDescription = "More options")
             }
+
             DropdownMenu(
-                expanded = expanded,
-                onDismissRequest = { expanded = false }
+                expanded = moreMenuExpanded,
+                onDismissRequest = { moreMenuExpanded = false }
             ) {
+                fun closeMenuAnd(action: () -> Unit) {
+                    moreMenuExpanded = false
+                    action()
+                }
+
                 DropdownMenuItem(
                     text = { Text(if (isDark) "Switch to Light" else "Switch to Dark") },
-                    onClick = {
-                        expanded = false
-                        onToggleTheme(!isDark)
-                    }
+                    onClick = { closeMenuAnd { onToggleTheme(!isDark) } }
                 )
+
                 DropdownMenuItem(
                     text = { Text("Select model from storage") },
                     onClick = {
-                        expanded = false
-                        modelPicker.launch(arrayOf("application/octet-stream", "*/*"))
+                        closeMenuAnd {
+                            modelPicker.launch(arrayOf("*/*"))
+                        }
                     }
                 )
+
                 DropdownMenuItem(
                     text = { Text("Clear Chat") },
-                    onClick = {
-                        expanded = false
-                        onClearChat()
-                    }
+                    onClick = { closeMenuAnd(onClearChat) }
                 )
             }
         }

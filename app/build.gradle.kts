@@ -52,7 +52,7 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("com.google.mediapipe:tasks-genai:0.10.25")
 
-//    implementation("com.google.mediapipe:tasks-llm:0.10.14")
+    implementation("androidx.camera:camera-camera2:1.4.2")
     implementation("com.google.mediapipe:tasks-core:0.10.14")
 
 

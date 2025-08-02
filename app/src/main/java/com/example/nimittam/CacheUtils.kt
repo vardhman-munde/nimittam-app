@@ -1,31 +1,26 @@
+package com.example.nimittam
+
 import android.content.Context
 import java.io.File
 
 object CacheUtils {
 
-    // Deletes everything in cache **except** .xnnpack_cache files
     fun deleteCacheSelective(context: Context) {
-        val cacheDir = context.cacheDir
-        cacheDir?.listFiles()?.forEach { file ->
-            if (!file.name.endsWith(".xnnpack_cache")) {
-                deleteRecursively(file)
-            }
-        }
+        context.cacheDir?.listFiles()
+            ?.filterNot { it.name.endsWith(".xnnpack_cache") }
+            ?.forEach(::deleteRecursively)
     }
 
-    // Deletes **all** cache files
     fun deleteAllCache(context: Context) {
-        val cacheDir = context.cacheDir
-        deleteRecursively(cacheDir)
+        deleteRecursively(context.cacheDir)
     }
 
-    private fun deleteRecursively(file: File?): Boolean {
-        if (file == null) return false
-        if (file.isDirectory) {
-            file.listFiles()?.forEach { child ->
-                deleteRecursively(child)
+    private fun deleteRecursively(file: File?) {
+        file?.takeIf { it.exists() }?.let {
+            if (it.isDirectory) {
+                it.listFiles()?.forEach(::deleteRecursively)
             }
+            it.delete()
         }
-        return file.delete()
     }
 }

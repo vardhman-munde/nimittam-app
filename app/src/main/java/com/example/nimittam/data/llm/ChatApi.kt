@@ -19,41 +19,30 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 object ChatApi {
 
-    // Engine and session state
     private var engine: LlmInference? = null
     private var session: LlmInferenceSession? = null
-    private var lastVisionEnabled: Boolean = false
+    private var lastVisionEnabled = false
 
-    // Model info
     private var modelPath: String? = null
     private var modelUri: Uri? = null
 
-    // Flags
     private val isGenerating = AtomicBoolean(false)
     private val mutex = Mutex()
     @Volatile private var currentJob: Job? = null
     @Volatile private var ready = false
 
-    // Generation settings
     private const val MAX_TOKENS = 1024
     private const val TOP_K = 64
     private const val TOP_P = 0.9f
     private const val TEMPERATURE = 1.0f
     private const val MAX_NUM_IMAGES = 1
 
-    // Public API ------------------------------------------
-
-    suspend fun setModelUri(uri: Uri, context: Context) = withContext(Dispatchers.IO) {
+    suspend fun setModelUri(uri: Uri) = withContext(Dispatchers.IO) {
         mutex.withLock {
-            if (modelUri == uri) return@withContext // Avoid redundant loading
+            if (modelUri == uri) return@withContext
 
-            // Delete previous model file if it exists
-            modelPath?.let {
-                try {
-                    File(it).takeIf { f -> f.exists() }?.delete()
-                } catch (e: Exception) {
-                    e.printStackTrace()
-                }
+            modelPath?.let { path ->
+                runCatching { File(path).delete() }
             }
 
             modelUri = uri
@@ -64,10 +53,11 @@ object ChatApi {
         }
     }
 
+
     suspend fun prepare(context: Context, enableVision: Boolean = false) = withContext(Dispatchers.IO) {
         mutex.withLock {
             ensureEngineLoadedLocked(context)
-            ensureSessionLocked(context, enableVision)
+            ensureSessionLocked(enableVision)
             ready = true
         }
     }
@@ -76,9 +66,8 @@ object ChatApi {
 
     fun getModelUri(): Uri? = modelUri
 
-    private fun isVisionModel(): Boolean {
-        return modelUri?.toString()?.contains("Gemma-3n", ignoreCase = true) == true
-    }
+    private fun isVisionModel(): Boolean =
+        modelUri?.toString()?.contains("Gemma-3n", ignoreCase = true) == true
 
     suspend fun streamPromptResponse(
         context: Context,
@@ -91,10 +80,9 @@ object ChatApi {
             return@withContext
         }
 
-        currentJob = currentCoroutineContext()[Job]
+        currentJob = coroutineContext[Job]
 
         try {
-            // Prevent image use on non-vision models
             if (imageUri != null && !isVisionModel()) {
                 onChunk("🚫 Error: The selected model does not support image input.")
                 return@withContext
@@ -107,35 +95,22 @@ object ChatApi {
 
             prepare(context, enableVision = mpImage != null)
 
-            val s = session ?: throw IllegalStateException("LLM session not initialized")
+            val currentSession = session ?: error("LLM session not initialized")
 
-            // Add system prompt first
-            val systemPrompt = "You are a helpful assistant. Keep responses short and concise."
-            s.addQueryChunk(systemPrompt)
-
-            // Then add user prompt
-            if (prompt.isNotBlank()) s.addQueryChunk(prompt)
-
-            // Add image if present
-            mpImage?.let { s.addImage(it) }
+            currentSession.addQueryChunk("You are a helpful assistant running entirely on the user's local device, completely offline. Provide short, concise and relevant responses.")
+            if (prompt.isNotBlank()) currentSession.addQueryChunk(prompt)
+            mpImage?.let { currentSession.addImage(it) }
 
             val doneSignal = CompletableDeferred<Unit>()
 
-            s.generateResponseAsync { chunk, done ->
+            currentSession.generateResponseAsync { chunk, done ->
                 onChunk(chunk)
-                if (done && !doneSignal.isCompleted) {
-                    doneSignal.complete(Unit)
-                }
+                if (done && !doneSignal.isCompleted) doneSignal.complete(Unit)
             }
 
-            try {
-                doneSignal.await()
-            } catch (ce: CancellationException) {
-                s.cancelGenerateResponseAsync()
-                throw ce
-            }
-
-        } catch (e: CancellationException) {
+            doneSignal.await()
+        } catch (_: CancellationException) {
+            session?.cancelGenerateResponseAsync()
             onChunk("Error: Cancelled.")
         } catch (e: Exception) {
             onChunk("Error: ${e.message ?: "Unknown"}")
@@ -145,48 +120,40 @@ object ChatApi {
         }
     }
 
-
     fun stop() {
         currentJob?.cancel()
-        try {
-            session?.cancelGenerateResponseAsync()
-        } catch (_: Exception) { }
+        runCatching { session?.cancelGenerateResponseAsync() }
         isGenerating.set(false)
     }
 
-    suspend fun resetSession(context: Context) = withContext(Dispatchers.IO) {
+    suspend fun resetSession() = withContext(Dispatchers.IO) {
         mutex.withLock {
             closeSessionLocked()
-            ensureSessionLocked(context, enableVision = false)
+            ensureSessionLocked(enableVision = false)
         }
     }
+
 
     fun clearCachedModel(context: Context) {
-        try {
-            closeSessionLocked()
-            closeEngineLocked()
-            modelUri = null
-            modelPath = null
-            ready = false
-            context.cacheDir.listFiles()?.forEach { it.delete() }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
+        closeSessionLocked()
+        closeEngineLocked()
+        modelUri = null
+        modelPath = null
+        ready = false
+        context.cacheDir.listFiles()?.forEach { it.delete() }
     }
 
-    // Internal Helpers -------------------------------------
-
-    private suspend fun ensureEngineLoadedLocked(context: Context) {
+    private fun ensureEngineLoadedLocked(context: Context) {
         if (engine != null) return
 
-        val filePath = modelPath ?: modelUri?.let {
+        val path = modelPath ?: modelUri?.let {
             val file = copyModelToCache(context, it)
             modelPath = file.absolutePath
             file.absolutePath
-        } ?: throw IllegalStateException("No model selected.")
+        } ?: error("No model selected.")
 
         val options = LlmInferenceOptions.builder()
-            .setModelPath(filePath)
+            .setModelPath(path)
             .setMaxTokens(MAX_TOKENS)
             .setMaxNumImages(MAX_NUM_IMAGES)
             .build()
@@ -194,12 +161,17 @@ object ChatApi {
         engine = LlmInference.createFromOptions(context, options)
     }
 
-    private fun ensureSessionLocked(context: Context, enableVision: Boolean) {
-        val needsNewSession = session == null || (enableVision && !lastVisionEnabled)
-        if (!needsNewSession) return
 
-        val eng = engine ?: throw IllegalStateException("LLM engine not initialized")
+    private fun ensureSessionLocked(enableVision: Boolean) {
+        val requiresNewSession = session == null || (enableVision && !lastVisionEnabled)
+        if (!requiresNewSession) return
+
+        val eng = engine ?: error("LLM engine not initialized")
         closeSessionLocked()
+
+        val graphOptions = GraphOptions.builder()
+            .setEnableVisionModality(enableVision)
+            .build()
 
         session = LlmInferenceSession.createFromOptions(
             eng,
@@ -207,11 +179,7 @@ object ChatApi {
                 .setTopK(TOP_K)
                 .setTopP(TOP_P)
                 .setTemperature(TEMPERATURE)
-                .setGraphOptions(
-                    GraphOptions.builder()
-                        .setEnableVisionModality(enableVision)
-                        .build()
-                )
+                .setGraphOptions(graphOptions)
                 .build()
         )
         lastVisionEnabled = enableVision
@@ -221,22 +189,18 @@ object ChatApi {
         val file = File(context.cacheDir, "custom_model.task")
         context.contentResolver.openInputStream(uri)?.use { input ->
             FileOutputStream(file).use { output -> input.copyTo(output) }
-        } ?: throw IllegalArgumentException("Failed to read model URI.")
+        } ?: error("Failed to read model URI.")
         return file
     }
 
     private fun closeSessionLocked() {
-        try {
-            session?.close()
-        } catch (_: Exception) {}
+        runCatching { session?.close() }
         session = null
         lastVisionEnabled = false
     }
 
     private fun closeEngineLocked() {
-        try {
-            engine?.close()
-        } catch (_: Exception) {}
+        runCatching { engine?.close() }
         engine = null
     }
 }

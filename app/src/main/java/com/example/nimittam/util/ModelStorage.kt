@@ -8,35 +8,27 @@ object ModelStorage {
     private const val PREF_NAME = "model_prefs"
     private const val MODELS_KEY = "saved_models"
 
-    private fun getPrefs(context: Context): SharedPreferences {
-        return context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-    }
+    private fun getPrefs(context: Context): SharedPreferences =
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
 
-    fun getSavedModels(context: Context): Map<String, String> {
-        return getPrefs(context).getStringSet(MODELS_KEY, emptySet())
-            ?.mapNotNull {
-                val parts = it.split("::")
-                if (parts.size == 2) Pair(parts[0], parts[1]) else null
-            }
+    fun getSavedModels(context: Context): Map<String, String> =
+        getPrefs(context).getStringSet(MODELS_KEY, emptySet())
+            ?.mapNotNull { it.split("::").takeIf { parts -> parts.size == 2 }?.let { parts -> parts[0] to parts[1] } }
             ?.toMap()
             ?: emptyMap()
-    }
 
     fun saveModel(context: Context, name: String, uriString: String) {
-        val current = getSavedModels(context).toMutableMap()
-        current[name] = uriString
-        val set = current.map { "${it.key}::${it.value}" }.toSet()
-        getPrefs(context).edit { putStringSet(MODELS_KEY, set) }
+        val updated = getSavedModels(context).toMutableMap().apply { put(name, uriString) }
+        persistModels(context, updated)
     }
 
     fun removeModel(context: Context, name: String) {
-        val current = getSavedModels(context).toMutableMap()
-        current.remove(name)
-        val set = current.map { "${it.key}::${it.value}" }.toSet()
-        getPrefs(context).edit { putStringSet(MODELS_KEY, set) }
+        val updated = getSavedModels(context).toMutableMap().apply { remove(name) }
+        persistModels(context, updated)
     }
 
-    private fun <K, V> Map<K?, V?>.filterNotNullValues(): Map<K, V> {
-        return this.mapNotNull { (k, v) -> if (k != null && v != null) k to v else null }.toMap()
+    private fun persistModels(context: Context, models: Map<String, String>) {
+        val set = models.map { "${it.key}::${it.value}" }.toSet()
+        getPrefs(context).edit { putStringSet(MODELS_KEY, set) }
     }
 }
