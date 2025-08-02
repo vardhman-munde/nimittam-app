@@ -47,4 +47,4 @@ proguard/
 
 # === Kotlin ===
 *.kotlin_module
-releases/
+app/release/
