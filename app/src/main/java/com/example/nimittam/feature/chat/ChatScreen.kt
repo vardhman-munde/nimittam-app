@@ -177,7 +177,7 @@ private fun ChatScreen(
                 }
             )
         },
-        modifier = Modifier.padding(WindowInsets.systemBars.asPaddingValues())
+        modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier
