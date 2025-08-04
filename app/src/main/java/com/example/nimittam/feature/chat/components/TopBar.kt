@@ -45,7 +45,7 @@ fun TopBar(
                     )
                 }
                 val name = it.lastPathSegment?.substringAfterLast('/') ?: "Unnamed.task"
-                ModelStorage.saveModel(context, name, it.toString())
+                ModelStorage.saveModel(context, it.toString())
                 savedModels = ModelStorage.getSavedModels(context)
                 onPickModel(it, name)
             }

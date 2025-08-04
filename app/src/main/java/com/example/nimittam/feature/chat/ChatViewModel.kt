@@ -75,7 +75,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             it.copy(isGenerating = true, messages = emptyList())
         }
 
-        ModelStorage.saveModel(ctx, name, uri.toString())
+        ModelStorage.saveModel(ctx, uri.toString())
 
         viewModelScope.launch {
             val result = runCatching {
