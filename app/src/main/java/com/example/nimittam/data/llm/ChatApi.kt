@@ -3,6 +3,7 @@ package com.example.nimittam.data.llm
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
+import androidx.core.content.ContentProviderCompat.requireContext
 import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.framework.image.MPImage
 import com.google.mediapipe.tasks.genai.llminference.GraphOptions
@@ -16,6 +17,7 @@ import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
+import com.example.nimittam.util.ModelStorage.getFileNameFromUri
 
 object ChatApi {
 
@@ -66,8 +68,11 @@ object ChatApi {
 
     fun getModelUri(): Uri? = modelUri
 
-    private fun isVisionModel(): Boolean =
-        modelUri?.toString()?.contains("Gemma-3n", ignoreCase = true) == true
+    private fun isVisionModel(context: Context): Boolean {
+        val filename = getFileNameFromUri(context = context, uri = modelUri!!)
+        return filename.contains("Gemma-3n", ignoreCase = true) == true
+    }
+
 
     suspend fun streamPromptResponse(
         context: Context,
@@ -83,7 +88,7 @@ object ChatApi {
         currentJob = coroutineContext[Job]
 
         try {
-            if (imageUri != null && !isVisionModel()) {
+            if (imageUri != null && !isVisionModel(context)) {
                 onChunk("🚫 Error: The selected model does not support image input.")
                 return@withContext
             }

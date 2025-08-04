@@ -37,7 +37,7 @@ object ModelStorage {
         getPrefs(context).edit { putStringSet(MODELS_KEY, set) }
     }
 
-    private fun getFileNameFromUri(context: Context, uri: Uri): String {
+    fun getFileNameFromUri(context: Context, uri: Uri): String {
         if (uri.scheme == "content") {
             val cursor = context.contentResolver.query(uri, null, null, null, null)
             cursor?.use {
