@@ -1,0 +1,88 @@
+# ============================================
+# Nimittam — Android App .gitignore
+# ============================================
+
+# === OS files ===
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+*~
+
+# === IDE — Android Studio / IntelliJ ===
+.idea/
+*.iml
+*.ipr
+*.iws
+.navigation/
+*.nav.dot
+
+# === IDE — VS Code ===
+.vscode/
+*.code-workspace
+
+# === Build outputs ===
+/build/
+/app/build/
+/captures/
+/.externalNativeBuild/
+/.cxx/
+/out/
+/bin/
+/gen/
+/app/release/
+*.apk
+*.ap_
+*.aab
+*.dex
+*.class
+*.jar
+*.war
+*.aar
+*.apk.idsig
+
+# === Kotlin ===
+*.kotlin_module
+.kotlin/
+
+# === Gradle ===
+.gradle/
+!gradle/wrapper/gradle-wrapper.jar
+*.log
+*.tmp
+
+# === Local config ===
+local.properties
+*.keystore
+*.jks
+*.pem
+*.key
+
+# === ProGuard ===
+proguard/
+
+# === Test reports ===
+/test-results/
+/reports/
+/test/
+
+# === Lint ===
+/lint*
+/lint-report*
+
+# === Memory dumps ===
+*.hprof
+*.dump
+
+# === Large ML/AI model files (never commit to git) ===
+*.litertlm
+*.tflite
+*.gguf
+*.ggml
+*.onnx
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+gemma-4-E2B-it.litertlm
